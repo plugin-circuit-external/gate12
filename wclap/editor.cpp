@@ -64,6 +64,7 @@ struct App
     int knownQueue = 0;  // the queued pattern that the module knows of
     uint32_t sent = 0;   // counted like Status::received
     bool viewReceived = false, statusReceived = false;
+    bool outdated = false; // the editor must be made again
     int shownPointMode = 0;
     float scale = 1.0f;
     int width = 0, height = 0; // of the editor, without the scale
@@ -103,6 +104,8 @@ void createEditor()
 
     p.saveSettings(); // the editor loads them when it is made
     app->editor.reset (p.createEditorIfNeeded());
+    for (int i = 12; i < numPatterns; ++i)
+        app->known.patterns[(size_t) i] = patternAt (p, i).points; // rounded by the file, not edited
     app->editor->setResizable (true, true); // with a corner to drag, the page has no window frame
     app->editor->setTopLeftPosition (0, 0);
     app->scale = p.scale;
@@ -134,11 +137,11 @@ void receiveFrame (juce::uint8 type, const juce::uint8* payload, size_t size)
     auto& p = *app->processor;
     std::span<const uint8_t> bytes (payload, size);
 
-    if (type == kPattern && app->editor == nullptr)
+    if (type == kPattern && ! app->viewReceived)
     {
         readPattern (p, bytes);
     }
-    else if (type == kView && app->editor == nullptr)
+    else if (type == kView && ! app->viewReceived)
     {
         if (ViewState view {}; take (bytes, &view))
         {
@@ -147,6 +150,13 @@ void receiveFrame (juce::uint8 type, const juce::uint8* payload, size_t size)
             if (view.mode != Normal)
                 p.setUIMode ((UIMode) view.mode);
             app->viewReceived = true;
+
+            // It came late: the host has only now started the module
+            if (app->editor != nullptr)
+            {
+                app->known.view = ViewState::of (p);
+                app->outdated = true;
+            }
         }
     }
     else if (type == kStatus)
@@ -173,13 +183,37 @@ void receiveFrame (juce::uint8 type, const juce::uint8* payload, size_t size)
     }
 }
 
+/** What processBlock does when it is time for the queued pattern. */
+void switchPattern (int index)
+{
+    auto& p = *app->processor;
+
+    if (p.sequencer->isOpen)
+    {
+        p.sequencer->close();
+        p.setUIMode (Normal);
+    }
+
+    p.pattern = p.getPattern (juce::jlimit (0, 11, index));
+    p.viewPattern = p.pattern;
+    p.onTensionChange();
+    p.sendChangeMessage();
+}
+
 void followModule()
 {
-    if (! app->statusReceived)
-        return;
-
     auto& p = *app->processor;
     const auto& s = app->status;
+
+    // The host doesn't run the module yet, so nothing plays that the pattern of a loaded state would have to wait for
+    if (! app->statusReceived)
+    {
+        if (p.queuedPattern != 0)
+            switchPattern (p.queuedPattern - 1);
+        p.queuedPattern = 0;
+        app->knownQueue = 0;
+        return;
+    }
 
     if (s.sampleRate != p.srate)
         p.prepareToPlay (s.sampleRate, 512);
@@ -201,20 +235,8 @@ void followModule()
     if (s.received != app->sent)
         return;
 
-    // What processBlock does when it is time for the queued pattern
     if (s.pattern != p.pattern->index || (p.queuedPattern != 0 && s.queued == 0) || (p.sequencer->isOpen && s.sequencerIsOpen == 0))
-    {
-        if (p.sequencer->isOpen)
-        {
-            p.sequencer->close();
-            p.setUIMode (Normal);
-        }
-
-        p.pattern = p.getPattern (juce::jlimit (0, 11, (int) s.pattern));
-        p.viewPattern = p.pattern;
-        p.onTensionChange();
-        p.sendChangeMessage();
-    }
+        switchPattern (s.pattern);
 
     p.queuedPattern = s.queued;
     app->knownQueue = s.queued;
@@ -245,7 +267,8 @@ void sendEdits()
     if (p.sequencer->isOpen)
         sendSequencer();
 
-    for (int i = 0; i < numPatterns; ++i)
+    // Without the module's paint patterns ours are the defaults, which must not replace them
+    for (int i = 0; i < (app->viewReceived ? numPatterns : 12); ++i)
     {
         auto& pattern = patternAt (p, i);
         if (! Pattern::comparePoints (pattern.points, known.patterns[(size_t) i]))
@@ -266,7 +289,7 @@ void sendEdits()
         ++app->sent;
     }
 
-    if (const auto view = ViewState::of (p); view != known.view)
+    if (const auto view = ViewState::of (p); app->viewReceived && view != known.view)
     {
         known.view = view;
         app->bridge->sendPluginFrame (kView, &view, sizeof (view));
@@ -322,7 +345,7 @@ EMSCRIPTEN_KEEPALIVE int wclap_ui_frame (double timeMs)
             createEditor();
         }
     }
-    else if (app->processor->pointMode != app->shownPointMode)
+    else if (std::exchange (app->outdated, false) || app->processor->pointMode != app->shownPointMode)
     {
         createEditor(); // a loaded state has another one, which the menu reads only when it is made
     }

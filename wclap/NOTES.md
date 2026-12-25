@@ -14,6 +14,7 @@ Tried by script in the kit's test page, in Chromium and WebKit:
 - saving and loading the state with the editor open
 - the UI scale and resizing, and the size after reopening
 - the MIDI and audio triggers, the display of the bands
+- editing before the host runs any audio, and starting the audio after that
 
 The editor was compared with pictures the unchanged original drew natively, as the ones in `doc` show an older version. The only
 difference seen is the corner for resizing, which the port adds.
@@ -26,6 +27,8 @@ The sound was compared natively with the unchanged original: 640 renders and the
 - There is no MIDI output: the options that send CC or trigger notes do nothing.
 - Paint patterns, the UI scale and the editor's size are settings of the plugin, not part of the state. They are only kept
   between sessions if the host gives the plugin a folder.
+- Until the host runs audio for the first time, the editor shows the default paint patterns and size, and changes to them are
+  dropped when the module's own arrive.
 - The waves and levels in the editor are updated about 30 times a second.
 - Changing patterns and some settings allocates memory or waits for a lock on the audio thread, as in the original.
 
