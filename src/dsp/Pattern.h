@@ -72,6 +72,7 @@ public:
     void doublePattern();
     void rotate(double x);
     void clear();
+    void setPoints(std::vector<PPoint> newPoints);
     void buildSegments();
     void loadSine();
     void loadTriangle();

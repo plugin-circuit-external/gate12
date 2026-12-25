@@ -1,0 +1,19 @@
+title = "GATE-12"
+description = "Gate and volume envelopes drawn as patterns, with a sequencer"
+authors = ["tilr"]
+license = "GPL-3.0-only"
+homepage = "https://github.com/tiagolr/gate12"
+
+[upstream]
+repository = "https://github.com/tiagolr/gate12"
+commit = "df652453236fa03859dbd5fb8eb3dde1fb574ab5"
+changes = "Built for WebAssembly, with the editor as a separate web module."
+
+[[component]]
+name = "Ubuntu"
+kind = "font"
+license = "Ubuntu-font-1.0"
+url = "https://design.ubuntu.com/font"
+copyright = ["Copyright 2011 Canonical Ltd."]
+paths = ["resources/Ubuntu-Medium.ttf"]
+notice = ["kit:licenses/fonts/Ubuntu-font-1.0.txt"]

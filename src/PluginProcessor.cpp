@@ -1,7 +1,9 @@
  // Copyright 2025 tilr
 
 #include "PluginProcessor.h"
+#if ! GATE12_HEADLESS
 #include "PluginEditor.h"
+#endif
 #include <ctime>
 
 GATE12AudioProcessor::GATE12AudioProcessor()
@@ -1355,7 +1357,11 @@ bool GATE12AudioProcessor::hasEditor() const
 
 juce::AudioProcessorEditor* GATE12AudioProcessor::createEditor()
 {
+   #if GATE12_HEADLESS
+    return nullptr;
+   #else
     return new GATE12AudioProcessorEditor (*this);
+   #endif
 }
 
 //==============================================================================
