@@ -65,6 +65,9 @@ struct App
     uint32_t sent = 0;   // counted like Status::received
     bool viewReceived = false, statusReceived = false;
     bool outdated = false; // the editor must be made again
+    bool statusIsOld = false; // from before the state that was loaded
+    int waitingFor = 0, timesAsked = 0; // the queued pattern, and how often the module has not answered
+    double now = 0.0, waitingSince = 0.0, lastStatus = 0.0; // ms, of the page's frames
     int shownPointMode = 0;
     float scale = 1.0f;
     int width = 0, height = 0; // of the editor, without the scale
@@ -162,6 +165,8 @@ void receiveFrame (juce::uint8 type, const juce::uint8* payload, size_t size)
     else if (type == kStatus)
     {
         app->statusReceived |= take (bytes, &app->status);
+        app->statusIsOld = false;
+        app->lastStatus = app->now;
     }
     else if (type == kWave)
     {
@@ -231,8 +236,8 @@ void followModule()
         p.onStop();
     p.playing = s.playing != 0;
 
-    // The module hasn't seen our last click yet
-    if (s.received != app->sent)
+    // The module hasn't seen our last click yet, or we have a newer state
+    if (s.received != app->sent || app->statusIsOld)
         return;
 
     if (s.pattern != p.pattern->index || (p.queuedPattern != 0 && s.queued == 0) || (p.sequencer->isOpen && s.sequencerIsOpen == 0))
@@ -281,12 +286,36 @@ void sendEdits()
     if (! p.sequencer->isOpen)
         sendSequencer();
 
-    if (p.queuedPattern != 0 && p.queuedPattern != app->knownQueue)
+    const auto sendQueue = [&]
     {
         const auto queued = (uint32_t) p.queuedPattern;
         app->bridge->sendPluginFrame (kQueue, &queued, sizeof (queued));
         app->knownQueue = p.queuedPattern;
         ++app->sent;
+    };
+
+    if (p.queuedPattern != 0 && p.queuedPattern != app->knownQueue)
+        sendQueue();
+
+    if (p.queuedPattern != app->waitingFor)
+    {
+        app->waitingFor = p.queuedPattern;
+        app->waitingSince = app->now;
+        app->timesAsked = 0;
+    }
+
+    // The module reports all the time while a pattern waits. If it doesn't, the host runs neither audio nor its main thread: it
+    // only acts when a message arrives, and knows from the second one that no audio runs
+    if (p.queuedPattern != 0 && app->now - juce::jmax (app->waitingSince, app->lastStatus) > 500.0)
+    {
+        sendQueue();
+        app->waitingSince = app->now;
+
+        if (++app->timesAsked == 2)
+        {
+            switchPattern (p.queuedPattern - 1);
+            p.queuedPattern = app->knownQueue = app->waitingFor = 0;
+        }
     }
 
     if (const auto view = ViewState::of (p); app->viewReceived && view != known.view)
@@ -320,7 +349,11 @@ EMSCRIPTEN_KEEPALIVE int wclap_ui_init (double pixelRatio)
     app->processor = std::make_unique<GATE12AudioProcessor>();
     app->processor->prepareToPlay (48000.0, 512);
     app->bridge = std::make_unique<juce::webclap::ProcessorBridge> (*app->processor, sendToHost);
-    app->bridge->onRemoteState = [] { app->known = Known::of (*app->processor); };
+    app->bridge->onRemoteState = []
+    {
+        app->known = Known::of (*app->processor);
+        app->statusIsOld = true;
+    };
     app->bridge->onPluginFrame = receiveFrame;
     app->bridge->sendHello();
     return 1;
@@ -332,6 +365,7 @@ EMSCRIPTEN_KEEPALIVE int wclap_ui_frame (double timeMs)
     if (app == nullptr)
         return 0;
 
+    app->now = timeMs;
     if (app->startTime < 0)
         app->startTime = timeMs;
 

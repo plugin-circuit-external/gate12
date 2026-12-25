@@ -8,7 +8,7 @@
         settings   UI -> module   Settings: what the state has beside parameters and patterns
         queue      UI -> module   u32 pattern, 1 to 12, that was clicked. The module changes to it, at once or in time
         view       both           ViewState: sizes and what is shown. Back once, when a page opens, as the last of what it gets then
-        status     module -> UI   Status
+        status     module -> UI   Status, about 30 times a second
         wave       module -> UI   u32 Display, one u16 per pixel
         spectrum   module -> UI   f32 samples for the band display, the new ones
 */
@@ -261,8 +261,6 @@ struct Status
     int32_t pattern, queued;   // 0 to 11, and 1 to 12 or 0 for none
     int32_t sequencerIsOpen, playing, drawSeek, drawStereo;
     float x, y, x2, y2, monitorPosition, secondsPerBeat, sampleRate;
-
-    bool operator== (const Status&) const = default;
 };
 
 //==============================================================================

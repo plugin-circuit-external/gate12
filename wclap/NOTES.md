@@ -18,6 +18,9 @@ Tried by script in the kit's test page, in Chromium and WebKit:
 - MIDI output: the notes of the audio trigger, and the CC that follows the gate
 - the tempo: without a transport, stopped, and playing at 90 and 120 bpm
 - editing before the host runs any audio, and starting the audio after that
+- choosing patterns, drawing and loading a state while the host has stopped the audio: a chosen pattern then changes after about
+  0.3 s, or one second if the host runs nothing at all
+- Pattern Sync, with the editor open and closed
 
 The editor was compared with pictures the unchanged original drew natively, as the ones in `doc` show an older version. The only
 difference seen is the corner for resizing, which the port adds.

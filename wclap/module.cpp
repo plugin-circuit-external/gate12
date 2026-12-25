@@ -9,6 +9,8 @@
 
 #include <clap/plugin-features.h>
 
+#include <atomic>
+
 namespace
 {
 using namespace gate12_sync;
@@ -48,7 +50,9 @@ struct Page final : wclap_juce::PageExtension
             ++received;
             if (uint32_t pattern = 0; take (bytes, &pattern) && pattern >= 1 && pattern <= 12)
             {
-                p.queuePattern ((int) pattern);
+                if ((int) pattern != p.queuedPattern) // the page asks again when it gets no answer
+                    p.queuePattern ((int) pattern);
+                switchWhileStopped (p);
                 pageEditedState = true;
             }
         }
@@ -79,7 +83,6 @@ struct Page final : wclap_juce::PageExtension
         {
             for (auto& wave : sentWaves)
                 wave.clear();
-            sentStatus = {};
             spectrumPosition = p.bandsFFTWriteIndex % p.bandsFFTBuffer.size();
 
             for (int i = 0; i < PAINT_PATS; ++i)
@@ -90,11 +93,7 @@ struct Page final : wclap_juce::PageExtension
 
         const Status status { received, p.pattern->index, p.queuedPattern, p.sequencer->isOpen, p.playing, p.drawSeek, p.drawStereo,
             (float) p.xenv, (float) p.yenv, (float) p.xenv2, (float) p.yenv2, (float) p.monpos, (float) p.secondsPerBeat, p.srate };
-        if (status != sentStatus)
-        {
-            sentStatus = status;
-            send (kStatus, &status, sizeof (status));
-        }
+        send (kStatus, &status, sizeof (status)); // also unchanged: the page has to know that somebody is there
 
         if (p.uimode == Normal || p.uimode == Seq)
             for (const auto wave : { kBefore, kAfter, kSidechain })
@@ -105,9 +104,17 @@ struct Page final : wclap_juce::PageExtension
             sendSpectrum (p, send);
     }
 
-    /** The original saves its settings when the editor closes, which nobody tells the module. */
+    bool needsMainThread (juce::AudioProcessor&) const noexcept override
+    {
+        ++numBlocks;
+        return false;
+    }
+
+    /** Also saves the settings, which the original does when the editor closes: nobody tells the module. */
     void runMainThread (juce::AudioProcessor& processor) override
     {
+        switchWhileStopped (static_cast<GATE12AudioProcessor&> (processor));
+
         if (saveSettings && juce::Time::getMillisecondCounter() - lastReceived > 1000)
         {
             saveSettings = false;
@@ -116,6 +123,36 @@ struct Page final : wclap_juce::PageExtension
     }
 
 private:
+    /** processBlock switches to a queued pattern, at once or in time. While the host doesn't process, nobody would. */
+    void switchWhileStopped (GATE12AudioProcessor& p)
+    {
+        const auto now = juce::Time::getMillisecondCounter();
+        if (const auto blocks = numBlocks.load(); blocks != lastBlocks || p.queuedPattern == 0)
+        {
+            lastBlocks = blocks;
+            lastBlockTime = now;
+        }
+        if (p.queuedPattern == 0 || now - lastBlockTime < 300)
+            return;
+
+        // A block that starts now is silent instead of waiting. One that has just ended may have switched
+        const juce::ScopedLock lock (p.getCallbackLock());
+        if (p.queuedPattern == 0 || numBlocks.load() != lastBlocks)
+            return;
+
+        if (p.sequencer->isOpen)
+        {
+            p.sequencer->close();
+            p.setUIMode (Normal);
+        }
+        p.pattern = p.getPattern (p.queuedPattern - 1);
+        p.viewPattern = p.pattern;
+        p.onTensionChange();
+        p.queuedPattern = 0;
+        if (std::exchange (p.queuedMidiTrigger, false))
+            p.startMidiTrigger();
+    }
+
     static void sendBytes (const Sender& send, uint8_t type, const Bytes& bytes) { send (type, bytes.data(), bytes.size()); }
 
     void sendWave (GATE12AudioProcessor& p, Display wave, int width, const Sender& send)
@@ -145,8 +182,10 @@ private:
 
     std::array<std::vector<uint16_t>, 4> sentWaves;
     std::vector<uint16_t> levels;
-    Status sentStatus {};
     size_t spectrumPosition = 0;
+    mutable std::atomic<uint32_t> numBlocks { 0 }; // counted by the audio thread
+    uint32_t lastBlocks = 0;
+    juce::uint32 lastBlockTime = 0;
     uint32_t received = 0;
     juce::uint32 lastReceived = 0;
     bool justOpened = false, saveSettings = false;
