@@ -80,7 +80,7 @@ struct Page final : wclap_juce::PageExtension
             for (auto& wave : sentWaves)
                 wave.clear();
             sentStatus = {};
-            spectrumPosition = p.bandsFFTWriteIndex;
+            spectrumPosition = p.bandsFFTWriteIndex % p.bandsFFTBuffer.size();
 
             for (int i = 0; i < PAINT_PATS; ++i)
                 sendBytes (send, kPattern, writePattern (*p.getPaintPatern (i)));
@@ -136,7 +136,8 @@ private:
     void sendSpectrum (GATE12AudioProcessor& p, const Sender& send)
     {
         std::vector<float> samples;
-        for (const auto end = p.bandsFFTWriteIndex; spectrumPosition != end; spectrumPosition = (spectrumPosition + 1) % p.bandsFFTBuffer.size())
+        // The audio thread adds one first and wraps after that: unwrapped, the end would never come
+        for (const auto end = p.bandsFFTWriteIndex % p.bandsFFTBuffer.size(); spectrumPosition != end; spectrumPosition = (spectrumPosition + 1) % p.bandsFFTBuffer.size())
             samples.push_back (p.bandsFFTBuffer[spectrumPosition]);
         if (! samples.empty())
             send (kSpectrum, samples.data(), samples.size() * sizeof (float));
