@@ -14,6 +14,9 @@ Tried by script in the kit's test page, in Chromium and WebKit:
 - saving and loading the state with the editor open
 - the UI scale and resizing, and the size after reopening
 - the MIDI and audio triggers, the display of the bands
+- the module with a signal in the sidechain: it triggers with Sidechain on, and not with it off
+- MIDI output: the notes of the audio trigger, and the CC that follows the gate
+- the tempo: without a transport, stopped, and playing at 90 and 120 bpm
 - editing before the host runs any audio, and starting the audio after that
 
 The editor was compared with pictures the unchanged original drew natively, as the ones in `doc` show an older version. The only
@@ -23,8 +26,6 @@ The sound was compared natively with the unchanged original: 640 renders and the
 
 ## What doesn't
 
-- There is no sidechain input: with Sidechain on, the audio trigger hears silence.
-- There is no MIDI output: the options that send CC or trigger notes do nothing.
 - Paint patterns, the UI scale and the editor's size are settings of the plugin, not part of the state. They are only kept
   between sessions if the host gives the plugin a folder.
 - Until the host runs audio for the first time, the editor shows the default paint patterns and size, and changes to them are
